@@ -23,10 +23,11 @@ class MTGArtworkReplacer:
         self.replacement_image = None
         self.artwork_box = None
         self.final_image = None
-        mask_img = Image.open("fixed_mask_thresholded.png").convert("L")
+        mask_img = Image.open("fixed_mask_thresholded.xxxx.png").convert("L")
         mask_array = np.array(mask_img)
         inverted_array = 255 - mask_array
         self.card_mask = Image.fromarray(inverted_array, mode="L")
+        print(f"Card mask loaded: {self.card_mask.size}")
 
         self.show_fullart = False
 
@@ -445,31 +446,20 @@ class MTGArtworkReplacer:
         canvas_frame.pack(fill=tk.BOTH, expand=True)
 
         self.canvas = tk.Canvas(canvas_frame, bg="white")
-        h_scroll = ttk.Scrollbar(canvas_frame, orient=tk.HORIZONTAL, command=self.canvas.xview)
-        v_scroll = ttk.Scrollbar(canvas_frame, orient=tk.VERTICAL, command=self.canvas.yview)
-        self.canvas.configure(xscrollcommand=h_scroll.set, yscrollcommand=v_scroll.set)
-
         self.canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        v_scroll.pack(side=tk.RIGHT, fill=tk.Y)
-        h_scroll.pack(side=tk.BOTTOM, fill=tk.X)
-
-        # Status bar
-        self.status_var = tk.StringVar(value="Ready - Load card image and replacement artwork to begin")
-        status_bar = ttk.Label(main_frame, textvariable=self.status_var, relief=tk.SUNKEN)
-        status_bar.pack(fill=tk.X, pady=(5, 0))
 
         self.root.mainloop()
 
     def _load_card_gui(self):
         """GUI wrapper for loading card image."""
         if self.load_card_image():
-            self.status_var.set("Card image loaded successfully")
+            # self.status_var.set("Card image loaded successfully")
             self._update_preview()
 
     def _load_replacement_gui(self):
         """GUI wrapper for loading replacement image."""
         if self.load_replacement_image():
-            self.status_var.set("Replacement artwork loaded successfully")
+            # self.status_var.set("Replacement artwork loaded successfully")
             self._reset_transform_controls()
             self._update_preview()
 
