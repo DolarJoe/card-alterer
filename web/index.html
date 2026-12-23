@@ -9,11 +9,13 @@
   * { box-sizing:border-box; }
   body { margin:0; padding:3rem 1.25rem; background:var(--bg); color:var(--fg);
          font:16px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; }
-  main { max-width:60rem; margin:0 auto; }
+  main { max-width:72rem; margin:0 auto; }
   h1 { font-size:1.15rem; letter-spacing:.02em; margin:0 0 .25rem; }
   .lede { color:var(--mut); font-size:.9rem; margin:0 0 2rem; }
   a { color:var(--acc); }
-  .loaders { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap:2rem; }
+  .editor { display:grid; gap:2rem; }
+  .loaders { display:grid; gap:1rem; }
+  @media (min-width:48rem) { body { padding-block:1.5rem; } .editor { grid-template-columns:18rem minmax(0,1fr); align-items:start; } }
   h2 { font-size:1rem; margin:0 0 .5rem; }
   input[type=file] { width:100%; color:var(--mut); font:inherit; font-size:.9rem; }
   input[type=file]::file-selector-button { font:inherit; padding:.4rem .8rem; margin-right:.75rem; cursor:pointer;
@@ -26,9 +28,10 @@
   button { font:inherit; font-size:.9rem; padding:.4rem .8rem; cursor:pointer; color:var(--acc);
          background:#161a21; border:1px solid var(--line); border-radius:4px; }
   button:disabled { color:var(--mut); cursor:default; opacity:.6; }
-  #zoom { color:var(--mut); font-size:.85rem; font-variant-numeric:tabular-nums; }
+  #zoom { flex-basis:100%; color:var(--mut); font-size:.85rem; font-variant-numeric:tabular-nums; }
   .hint { color:var(--mut); font-size:.85rem; margin:0 0 .75rem; }
-  canvas { display:block; max-width:100%; max-height:85vh; }
+  canvas { display:block; max-width:100%; max-height:calc(100vh - 3rem); }
+  @media (min-width:48rem) { canvas { position:sticky; top:1.5rem; } }
   canvas.editable { cursor:grab; touch-action:none; }
   canvas.dragging { cursor:grabbing; }
   [hidden] { display:none; }
@@ -36,28 +39,32 @@
 </head>
 <body>
 <main>
-  <h1>Card alterer</h1>
-  <p class="lede">Images stay in your browser; nothing is uploaded. <a href="/">All projects</a></p>
-  <div class="loaders">
-    <section>
-      <h2><label for="card-file">Card image</label></h2>
-      <input type="file" id="card-file" accept="image/*">
-      <p class="status" id="card-status" role="status"></p>
-    </section>
-    <section>
-      <h2><label for="art-file">Replacement art</label></h2>
-      <input type="file" id="art-file" accept="image/*">
-      <p class="status" id="art-status" role="status"></p>
-    </section>
+  <div class="editor">
+    <div>
+      <h1>Card alterer</h1>
+      <p class="lede">Images stay in your browser; nothing is uploaded. <a href="/">All projects</a></p>
+      <div class="loaders">
+        <section>
+          <h2><label for="card-file">Card image</label></h2>
+          <input type="file" id="card-file" accept="image/*">
+          <p class="status" id="card-status" role="status"></p>
+        </section>
+        <section>
+          <h2><label for="art-file">Replacement art</label></h2>
+          <input type="file" id="art-file" accept="image/*">
+          <p class="status" id="art-status" role="status"></p>
+        </section>
+      </div>
+      <div class="tools">
+        <label><input type="checkbox" id="fullart"> Full art</label>
+        <button type="button" id="reset" disabled>Reset position</button>
+        <button type="button" id="save" disabled>Save PNG</button>
+        <span id="zoom"></span>
+      </div>
+      <p class="hint" id="hint"></p>
+    </div>
+    <canvas id="card" tabindex="0" role="img" aria-label="Card preview" aria-describedby="hint" hidden></canvas>
   </div>
-  <div class="tools">
-    <label><input type="checkbox" id="fullart"> Full art</label>
-    <button type="button" id="reset" disabled>Reset position</button>
-    <button type="button" id="save" disabled>Save PNG</button>
-    <span id="zoom"></span>
-  </div>
-  <p class="hint" id="hint"></p>
-  <canvas id="card" tabindex="0" role="img" aria-label="Card preview" aria-describedby="hint" hidden></canvas>
 </main>
 <script>
 // Frame areas to keep on top in full-art mode (opaque = keep the card).
@@ -67,6 +74,8 @@ const MASK_SRC = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAukAAAQQAQMAAABl
 const REF = { w: 745, h: 1040 };
 const ART_BOX = { x: 57, y: 117, w: 629, h: 461 };
 const MIN_ZOOM = 1, MAX_ZOOM = 3; // at 1 the art just covers its area
+
+const SLOW = 0.1; // speed while Shift is held
 
 const $ = id => document.getElementById(id);
 const canvas = $("card"), ctx = canvas.getContext("2d");
@@ -146,9 +155,9 @@ function update() {
   canvas.hidden = !images.card;
   canvas.classList.toggle("editable", ready);
   $("reset").disabled = $("save").disabled = !ready;
-  $("zoom").textContent = ready ? `Zoom ${Math.round(view.zoom * 100)}%` : "";
+  $("zoom").textContent = ready ? `Zoom ${(view.zoom * 100).toFixed(1)}% · X ${view.x.toFixed(1)} · Y ${view.y.toFixed(1)}` : "";
   $("hint").textContent = ready
-    ? "Drag to move the art. Scroll or pinch to zoom. With the card focused, arrow keys move and + / − zoom."
+    ? "Drag to move the art. Scroll or pinch to zoom. Hold Shift to do either 10× slower. With the card focused, arrow keys move and + / − zoom."
     : images.card ? "Now load the replacement art." : "Load a card to start.";
   if (images.card && !queued) {
     queued = true;
@@ -230,14 +239,20 @@ canvas.addEventListener("pointerdown", e => {
   pointers.set(e.pointerId, toCard(e));
   canvas.classList.add("dragging");
 });
+// Stop Shift+drag from selecting page text; focus by hand since this blocks it.
+canvas.addEventListener("mousedown", e => {
+  e.preventDefault();
+  canvas.focus({ preventScroll: true });
+});
 canvas.addEventListener("pointermove", e => {
   if (!pointers.has(e.pointerId)) return;
   const before = [...pointers.values()];
   pointers.set(e.pointerId, toCard(e));
   const after = [...pointers.values()];
   const a = middle(before), b = middle(after);
-  view.x += b.x - a.x;
-  view.y += b.y - a.y;
+  const speed = e.shiftKey ? SLOW : 1;
+  view.x += (b.x - a.x) * speed;
+  view.y += (b.y - a.y) * speed;
   if (after.length === 2 && spread(before) > 0) zoomAt(b, spread(after) / spread(before));
   else update();
 });
@@ -249,22 +264,24 @@ canvas.addEventListener("lostpointercapture", e => {
 canvas.addEventListener("wheel", e => {
   if (!images.art) return;
   e.preventDefault();
-  const pixels = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+  // Browsers may turn Shift+scroll into sideways scrolling.
+  const delta = e.deltaY || (e.shiftKey ? e.deltaX : 0);
+  const pixels = delta * (e.shiftKey ? SLOW : 1) * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
   zoomAt(toCard(e), Math.exp(-pixels * 0.001));
 }, { passive: false });
 
 canvas.addEventListener("keydown", e => {
   if (!images.art || e.ctrlKey || e.metaKey || e.altKey) return;
-  const step = e.shiftKey ? 10 : 1;
+  const speed = e.shiftKey ? SLOW : 1, step = 10 * speed;
   const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
-  const zooms = { "+": 1.05, "=": 1.05, "-": 1 / 1.05 };
+  const zooms = { "+": 1, "=": 1, "-": -1, "_": -1 };
   if (moves[e.key]) {
     view.x += moves[e.key][0];
     view.y += moves[e.key][1];
     update();
   } else if (zooms[e.key]) {
     const box = artBox();
-    zoomAt({ x: box.x + box.w / 2, y: box.y + box.h / 2 }, zooms[e.key]);
+    zoomAt({ x: box.x + box.w / 2, y: box.y + box.h / 2 }, 1.05 ** (zooms[e.key] * speed));
   } else return;
   e.preventDefault();
 });
