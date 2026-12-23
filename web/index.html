@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Card alterer</title>
+<style>
+  :root { color-scheme: dark; --bg:#0f1115; --fg:#e6e6e6; --mut:#8b94a1; --line:#22262e; --acc:#7fd1ae; --err:#f08a8a; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:3rem 1.25rem; background:var(--bg); color:var(--fg);
+         font:16px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width:60rem; margin:0 auto; }
+  h1 { font-size:1.15rem; letter-spacing:.02em; margin:0 0 .25rem; }
+  .lede { color:var(--mut); font-size:.9rem; margin:0 0 2rem; }
+  a { color:var(--acc); }
+  .loaders { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap:2rem; }
+  h2 { font-size:1rem; margin:0 0 .5rem; }
+  input[type=file] { width:100%; color:var(--mut); font:inherit; font-size:.9rem; }
+  input[type=file]::file-selector-button { font:inherit; padding:.4rem .8rem; margin-right:.75rem; cursor:pointer;
+         color:var(--acc); background:#161a21; border:1px solid var(--line); border-radius:4px; }
+  .status { min-height:1.55em; margin:.5rem 0; color:var(--mut); font-size:.85rem; }
+  .status.error { color:var(--err); }
+  .tools { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem 1.25rem; margin:1.25rem 0 .75rem; }
+  .tools label { cursor:pointer; }
+  .tools input { accent-color:var(--acc); }
+  button { font:inherit; font-size:.9rem; padding:.4rem .8rem; cursor:pointer; color:var(--acc);
+         background:#161a21; border:1px solid var(--line); border-radius:4px; }
+  button:disabled { color:var(--mut); cursor:default; opacity:.6; }
+  #zoom { color:var(--mut); font-size:.85rem; font-variant-numeric:tabular-nums; }
+  .hint { color:var(--mut); font-size:.85rem; margin:0 0 .75rem; }
+  canvas { display:block; max-width:100%; max-height:85vh; }
+  canvas.editable { cursor:grab; touch-action:none; }
+  canvas.dragging { cursor:grabbing; }
+  [hidden] { display:none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Card alterer</h1>
+  <p class="lede">Images stay in your browser; nothing is uploaded. <a href="/">All projects</a></p>
+  <div class="loaders">
+    <section>
+      <h2><label for="card-file">Card image</label></h2>
+      <input type="file" id="card-file" accept="image/*">
+      <p class="status" id="card-status" role="status"></p>
+    </section>
+    <section>
+      <h2><label for="art-file">Replacement art</label></h2>
+      <input type="file" id="art-file" accept="image/*">
+      <p class="status" id="art-status" role="status"></p>
+    </section>
+  </div>
+  <div class="tools">
+    <label><input type="checkbox" id="fullart"> Full art</label>
+    <button type="button" id="reset" disabled>Reset position</button>
+    <button type="button" id="save" disabled>Save PNG</button>
+    <span id="zoom"></span>
+  </div>
+  <p class="hint" id="hint"></p>
+  <canvas id="card" tabindex="0" role="img" aria-label="Card preview" aria-describedby="hint" hidden></canvas>
+</main>
+<script>
+// Frame areas to keep on top in full-art mode (opaque = keep the card).
+// Inlined because a separate file would block saving when opened from disk.
+const MASK_SRC = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAukAAAQQAQMAAABlR1ejAAAABlBMVEUAAAAAAAClZ7nPAAAAAnRSTlMA/1uRIrUAAAMmSURBVHja7d2xbdtQFIZRkSAQFik4AkfIBuFmYTZTNsgIGkFFChWKlIK2QwJBYBjvfw6VcxrBzeeLa/FRggseDgAAAABQS7O8fLiUzX6bltd2eekLT/3psMkPoeU85cdsvrSP2/y0r+nb7RvzHnrDt9nLKpWf1/kmO327t+WE81PF6bvi3XHXu9/k+71NPzzO7uXl35YfLEf+Tfmz5cj/H/lzxekvdr9xqjj9tXj3+AiX1fKNtrlFv/Tfd7ace9XLai6cvVWd/lg4e93mT4Xzl22+9Aed71V3/yNzogEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADsUbO8fD6Wzf7sltd2eZkKT91up7+HttKufyhoXufb4vlpne+K58d1vi+eHw6htfzxHRTND8W7fcXpx+Ld7nH+tFNq7H0vp8mcx8/hB3jnNIHw/DCXVTaf+B2T3cvLy8vLy8u/Jn8LhI9279vJv56fi3fvzpxX5o/Fu7eK05+Kd6/r/Ll4/lJxOZfi3fM6fy2eP1VcTvmb7XF96of/+1D8yLz7lCYvLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vL7/SJePNl3a2+3fLT9HZ7f5v+TF6ze58OUMw3u99OX0wPux9Ocnb1bj35ST7096X0wTj8+5vhrmPaU2F6afk4vf+p819EukqTJ/7qNBXmD53Lx8qTJ+72Y4Vps/9gqnC9Lnb1VzjSEvdT5oq3wynXLrC9KkDv6syferA76tMnzrwhyWfOpHHKstJ/YapyvSpE3l+mj5zZDZVPmOmjsyXJ2dlzrSu0nIyZ1r/nM8cOkOl5WTOtDF7v50qLSdz6Mwv0ycOndUDSabUmVDlW3ni0Ol+54fUmbDk+9SZsOS71EX7CE9jTD9ocw5dtHUeMDuGrqo6Tz4OP3U6/Mzs7GWVfqB47HHozT25m6/+Vy4vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vLy8vL/8e+V8+7z/+bdsCLQAAAABJRU5ErkJggg==";
+// Normal art area, measured on a 745 x 1040 card and scaled to other sizes.
+const REF = { w: 745, h: 1040 };
+const ART_BOX = { x: 57, y: 117, w: 629, h: 461 };
+const MIN_ZOOM = 1, MAX_ZOOM = 3; // at 1 the art just covers its area
+
+const $ = id => document.getElementById(id);
+const canvas = $("card"), ctx = canvas.getContext("2d");
+const images = { card: null, art: null };
+const view = { zoom: 1, x: 0, y: 0 }; // offset from the art area's centre, in card pixels
+let cardName = "card";
+let frame = null; // the card with its full-art area cut out
+let queued = false;
+
+const mask = new Image();
+mask.src = MASK_SRC;
+const maskReady = mask.decode();
+
+function artBox() {
+  if ($("fullart").checked) return { x: 0, y: 0, w: canvas.width, h: canvas.height };
+  const sx = canvas.width / REF.w, sy = canvas.height / REF.h;
+  const x = Math.round(ART_BOX.x * sx), y = Math.round(ART_BOX.y * sy);
+  return { x, y, w: Math.round(ART_BOX.w * sx), h: Math.round(ART_BOX.h * sy) };
+}
+
+function makeFrame() {
+  frame = document.createElement("canvas");
+  frame.width = canvas.width;
+  frame.height = canvas.height;
+  const f = frame.getContext("2d");
+  f.drawImage(images.card, 0, 0);
+  f.globalCompositeOperation = "destination-in";
+  f.drawImage(mask, 0, 0, frame.width, frame.height);
+}
+
+// Size of the art at the current zoom, in card pixels.
+function artSize(box) {
+  const { naturalWidth: w, naturalHeight: h } = images.art;
+  const scale = Math.max(box.w / w, box.h / h) * view.zoom;
+  return { w: w * scale, h: h * scale };
+}
+
+// Stop the art's edges from coming inside its area, which would leave a gap.
+function clampView() {
+  const box = artBox(), size = artSize(box);
+  const maxX = Math.max(0, (size.w - box.w) / 2), maxY = Math.max(0, (size.h - box.h) / 2);
+  view.x = Math.min(maxX, Math.max(-maxX, view.x));
+  view.y = Math.min(maxY, Math.max(-maxY, view.y));
+}
+
+function render() {
+  queued = false;
+  const { card, art } = images;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(card, 0, 0);
+  if (!art) return;
+
+  const box = artBox();
+  const { w, h } = artSize(box);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(box.x, box.y, box.w, box.h);
+  ctx.clip();
+  ctx.fillStyle = "#000";
+  ctx.fillRect(box.x, box.y, box.w, box.h);
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(art, box.x + (box.w - w) / 2 + view.x, box.y + (box.h - h) / 2 + view.y, w, h);
+  ctx.restore();
+
+  if ($("fullart").checked) {
+    ctx.drawImage(frame, 0, 0);
+    // Keep the card's transparent corners, if it has them.
+    ctx.globalCompositeOperation = "destination-in";
+    ctx.drawImage(card, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
+  }
+}
+
+function update() {
+  const ready = Boolean(images.card && images.art);
+  if (ready) clampView();
+  canvas.hidden = !images.card;
+  canvas.classList.toggle("editable", ready);
+  $("reset").disabled = $("save").disabled = !ready;
+  $("zoom").textContent = ready ? `Zoom ${Math.round(view.zoom * 100)}%` : "";
+  $("hint").textContent = ready
+    ? "Drag to move the art. Scroll or pinch to zoom. With the card focused, arrow keys move and + / − zoom."
+    : images.card ? "Now load the replacement art." : "Load a card to start.";
+  if (images.card && !queued) {
+    queued = true;
+    requestAnimationFrame(render);
+  }
+}
+
+function resetView() {
+  Object.assign(view, { zoom: 1, x: 0, y: 0 });
+  update();
+}
+
+// Zoom while keeping the art under point p (card pixels) in place.
+function zoomAt(p, factor) {
+  const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, view.zoom * factor));
+  const k = zoom / view.zoom;
+  const box = artBox();
+  const px = p.x - box.x - box.w / 2, py = p.y - box.y - box.h / 2;
+  view.x = px - (px - view.x) * k;
+  view.y = py - (py - view.y) * k;
+  view.zoom = zoom;
+  update();
+}
+
+function toCard(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height };
+}
+
+function setupLoader(name, onLoad) {
+  const input = $(`${name}-file`);
+  const status = $(`${name}-status`);
+  let latest = 0;
+
+  input.addEventListener("change", async () => {
+    const file = input.files[0];
+    if (!file) return;
+    const request = ++latest;
+    const img = new Image();
+    img.src = URL.createObjectURL(file);
+    try {
+      await img.decode();
+      await maskReady;
+    } catch {
+      URL.revokeObjectURL(img.src);
+      if (request !== latest) return;
+      status.textContent = `Couldn't open ${file.name}. Try a PNG or JPEG.`;
+      status.classList.add("error");
+      return;
+    }
+    // A newer file was picked while this one was decoding.
+    if (request !== latest) return URL.revokeObjectURL(img.src);
+
+    if (images[name]) URL.revokeObjectURL(images[name].src);
+    images[name] = img;
+    status.textContent = `${img.naturalWidth} × ${img.naturalHeight} px`;
+    status.classList.remove("error");
+    onLoad(file);
+  });
+}
+
+setupLoader("card", file => {
+  cardName = file.name.replace(/\.[^.]+$/, "");
+  canvas.width = images.card.naturalWidth;
+  canvas.height = images.card.naturalHeight;
+  makeFrame();
+  update();
+});
+setupLoader("art", resetView);
+
+// Dragging and pinching: track every pointer that is down.
+const pointers = new Map();
+const middle = pts => ({ x: pts.reduce((s, p) => s + p.x, 0) / pts.length, y: pts.reduce((s, p) => s + p.y, 0) / pts.length });
+const spread = pts => Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+
+canvas.addEventListener("pointerdown", e => {
+  if (!images.art || e.button !== 0 || pointers.size === 2) return;
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, toCard(e));
+  canvas.classList.add("dragging");
+});
+canvas.addEventListener("pointermove", e => {
+  if (!pointers.has(e.pointerId)) return;
+  const before = [...pointers.values()];
+  pointers.set(e.pointerId, toCard(e));
+  const after = [...pointers.values()];
+  const a = middle(before), b = middle(after);
+  view.x += b.x - a.x;
+  view.y += b.y - a.y;
+  if (after.length === 2 && spread(before) > 0) zoomAt(b, spread(after) / spread(before));
+  else update();
+});
+canvas.addEventListener("lostpointercapture", e => {
+  pointers.delete(e.pointerId);
+  if (!pointers.size) canvas.classList.remove("dragging");
+});
+
+canvas.addEventListener("wheel", e => {
+  if (!images.art) return;
+  e.preventDefault();
+  const pixels = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+  zoomAt(toCard(e), Math.exp(-pixels * 0.001));
+}, { passive: false });
+
+canvas.addEventListener("keydown", e => {
+  if (!images.art || e.ctrlKey || e.metaKey || e.altKey) return;
+  const step = e.shiftKey ? 10 : 1;
+  const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+  const zooms = { "+": 1.05, "=": 1.05, "-": 1 / 1.05 };
+  if (moves[e.key]) {
+    view.x += moves[e.key][0];
+    view.y += moves[e.key][1];
+    update();
+  } else if (zooms[e.key]) {
+    const box = artBox();
+    zoomAt({ x: box.x + box.w / 2, y: box.y + box.h / 2 }, zooms[e.key]);
+  } else return;
+  e.preventDefault();
+});
+
+$("fullart").addEventListener("change", update);
+$("reset").addEventListener("click", resetView);
+$("save").addEventListener("click", () => {
+  render();
+  canvas.toBlob(blob => {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = `${cardName} altered.png`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  });
+});
+
+update();
+</script>
+</body>
+</html>
